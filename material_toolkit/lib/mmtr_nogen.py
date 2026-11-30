@@ -627,6 +627,11 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
     def _grp_names(g, kind):
         return [d[0] for d in g["cb"]] if kind == "cb" else list(g[kind])
 
+    # 3a续) 基础程序记录(PreTransform*CS / ShadowStatic)绑定固件: 忠实搬运自
+    #     donor character_default.mmtr(字段位编码语义未逆向, 只搬运不重建)。
+    #     详见 presets/v01100004/base_pt_bindings.json。
+    base_pt_fx = P.base_pt_bindings()
+    base_desc_off = {}  # (record_idx, "cb"/"srv"/"uav") -> gen 内该组首个entry的偏移
     pre = P.desc()
     pad = b"\x00" * ((8 - (len(pre) % 8)) % 8)
     gen, gplace = bytearray(), {}
@@ -649,6 +654,21 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
                 # 第一条 u32 = VS 绑定寄存器(仅 VS 侧/共享才有)
                 gen += struct.pack("<II", (vi[1] if vi else 0), code)
         gplace[k] = pos
+    if base_pt_fx:
+        # desc entry: [vs_reg(u32,恒0), code(u32)]; code=(type<<24)|(stage<<16)|(bind<<8)。
+        # cbuffer类型0xff, SRV/UAV统一类型0x80(靠+0x08c/+0x09c两个不同指针字段区分组别,
+        # desc层面不区分); 真实绑定点顺序直接取自该record自己blob的RDEF(见生成脚本)。
+        for ri, rec_fx in enumerate(base_pt_fx["records"]):
+            stage = rec_fx["stage"]
+            for grp_key, typ, names in (("cb", 0xFF, [c["name"] for c in rec_fx["cbuffers"]]),
+                                        ("srv", 0x80, rec_fx["srvs"]),
+                                        ("uav", 0x80, rec_fx["uavs"])):
+                if not names:
+                    continue
+                base_desc_off[(ri, grp_key)] = len(pre) + len(pad) + len(gen)
+                for bp, _nm in enumerate(names):
+                    code = (typ << 24) | (stage << 16) | (bp << 8)
+                    gen += struct.pack("<II", 0, code)
     desc = pre + pad + bytes(gen)
 
     # 4) 尾段各段(pool/cb/param/desc/string)
@@ -662,6 +682,26 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
                               (tuple(g["t4"]), t4_u, t4_o)):
             if key not in uniq:
                 uniq[key] = None
+                od.append(key)
+
+    # 3e) 基础程序记录(PreTransform*CS / ShadowStatic)的三组(cbuffer/SRV/UAV)也接入
+    #     同一套"按整组tuple去重"机制(和1083条变体记录完全一样, 只是tex_u/t4_u桶里
+    #     放的是单纯名字tuple, cb_u桶里放的是(name,size,count,members)tuple)。
+    #     不同记录若组内容完全相同(如4个CS共享同一套cbuffer组)会自动共享同一份存储;
+    #     内容不同(如Static的2个SRV vs Skinning的3个SRV)会各自独立占用连续空间,
+    #     不会出现"按单个名字去重导致数组顺序被打断"的问题。
+    base_cb_key, base_srv_key, base_uav_key = {}, {}, {}
+    if base_pt_fx:
+        for ri, rec_fx in enumerate(base_pt_fx["records"]):
+            cb_key = tuple((c["name"], c["size"], c["count"],
+                            tuple((m["name"], m["size"], m["start"]) for m in c["members"]))
+                           for c in rec_fx["cbuffers"])
+            srv_key, uav_key = tuple(rec_fx["srvs"]), tuple(rec_fx["uavs"])
+            base_cb_key[ri], base_srv_key[ri], base_uav_key[ri] = cb_key, srv_key, uav_key
+            for key, uniq, od in ((cb_key, cb_u, cb_o), (srv_key, tex_u, tex_o),
+                                  (uav_key, t4_u, t4_o)):
+                if key and key not in uniq:
+                    uniq[key] = None
                 od.append(key)
 
     names, nset = [], set()
@@ -684,6 +724,14 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
     for nm in (info.get("ptnames") or []):
         use(nm)
     use(info.get("str10") or "")
+    if base_pt_fx:
+        for rec_fx in base_pt_fx["records"]:
+            for cbd in rec_fx["cbuffers"]:
+                use(cbd["name"])
+                for m in cbd["members"]:
+                    use(m["name"])
+            for nm in rec_fx["srvs"] + rec_fx["uavs"]:
+                use(nm)
     str_pool, str_rel = bytearray(), {}
     for nm in names:
         str_rel[nm] = len(str_pool)
@@ -706,6 +754,10 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
             cb_name_at.append((len(cb), d[0]))
             cb_mem_at.append((len(cb), d))
             cb += struct.pack("<QIIIIQ", 0, ascii_hash(d[0]), 0, d[1], d[2], 0)
+
+    # 3c/3d(基础程序记录的cbuffer/SRV/UAV绑定)不再需要独立代码: 上面"3e"已把它们的
+    # 组tuple登记进 cb_o/tex_o/t4_o, 这里的现成循环(以及下面pool的现成循环)会一并
+    # 处理写入, 偏移量通过 cb_u[base_cb_key[ri]] / tex_u[...] / t4_u[...] 取得(见7a)。
 
     pool, pool_name_at = bytearray(), []
     for sk in smp_o:
@@ -862,6 +914,24 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
         else:
             nv = v
         struct.pack_into("<I", pt, off, nv)
+    # 7a) 基础程序记录的 cbuffer/pool 绑定: 用固件(忠实搬运自donor)算出的真实地址
+    #     覆盖上面通用字节偏移逻辑刚写入的值(那套逻辑对这几个字段本来就不适用,
+    #     直接覆盖比额外加一套跳过逻辑更简单可靠)。
+    if base_pt_fx:
+        FIELD_OF = {"cb": (0x064, 0x06C), "srv": (0x084, 0x08C), "uav": (0x094, 0x09C)}
+        for ri, rec_fx in enumerate(base_pt_fx["records"]):
+            for grp_key, (df, bf) in FIELD_OF.items():
+                gen_off = base_desc_off.get((ri, grp_key))
+                if gen_off is None:
+                    continue  # 该组为空(如 ShadowStatic 没有UAV), 保持0
+                struct.pack_into("<I", pt, ri * 264 + df, desc_base + gen_off)
+                if grp_key == "cb":
+                    nv = cb_base + cb_u[base_cb_key[ri]]
+                elif grp_key == "srv":
+                    nv = pool_base + tex_u[base_srv_key[ri]]
+                else:
+                    nv = pool_base + t4_u[base_uav_key[ri]]
+                struct.pack_into("<I", pt, ri * 264 + bf, nv)
     head[0x14:0x14 + len(pt)] = pt
 
     # 7b) 保护尾部 post 表: 记录栅格(槽 1082 的 base-0x28)会与引擎的 InputLayout
@@ -876,6 +946,22 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
     #     pt.bin 重定位找不到 blob 时只把指针写 0, 大小字段会留下 → "有大小没指针",
     #     游戏能跑, 但第三方工具(REasy 等)会拒读。详见 mmtr_build.normalize_base_records。
     head, base_fixed = normalize_base_records(head)
+
+    # 8a续) REasy/引擎把 [0x10, 0x46210) 这段整体解析为"4个target, 每个272条程序记录
+    #     (0x11880字节)", 和我们自己"5条基础记录+1083条变体记录"的扁平视角是同一段字节
+    #     的两种不同切法。真实游戏文件这4个272条区块逐字节完全相同(390个DMC5主版本样本
+    #     实测验证, 无一例外; 我们自己抽取的records.json也天然以272为周期重复, 印证这不
+    #     是偶然); 变体记录按名字查表构建, 周期性已自动满足, 唯独5条基础记录(PreTransform*CS
+    #     /ShadowStatic)只写了第1个区块, 另外3个区块对应位置从未被填过, 是REasy报
+    #     "InstanceWorldInfo ... but the SDF does not bind it to that stage"的根因。
+    #     直接整块复制已构建好的第1个区块到另外3个位置(纯字节操作, 不解析语义, 不会
+    #     破坏变体记录内容, 因为复制源已经是构建完成、内部自洽的最终字节)。
+    _BLOCK_LO, _BLOCK_N, _BLOCK_SIZE = 0x10, 4, 272 * 264
+    head = bytearray(head)
+    _block0 = bytes(head[_BLOCK_LO:_BLOCK_LO + _BLOCK_SIZE])
+    for _bi in range(1, _BLOCK_N):
+        head[_BLOCK_LO + _bi * _BLOCK_SIZE: _BLOCK_LO + (_bi + 1) * _BLOCK_SIZE] = _block0
+
     out = bytes(head) + tail + bytes(blob)
 
     # 8b) 输入边界校验: 我们的 PS 的 ISGN 必须 ⊆ 各材质槽对应 VS 的 OSGN

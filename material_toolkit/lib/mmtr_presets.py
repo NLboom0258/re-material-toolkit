@@ -101,6 +101,10 @@ def _chunk_payload(dxbc, name):
     return None
 
 
+def base_pt_bindings_path():
+    return os.path.join(_DIR, "base_pt_bindings.json")
+
+
 def info_path():
     return os.path.join(_DIR, "info.json")
 
@@ -156,6 +160,19 @@ def ps_meta():
         with open(p, "rb") as f:
             out[k] = f.read()
     return out
+
+
+def base_pt_bindings():
+    """5 条基础程序记录(PreTransform*CS / ShadowStatic)真正引用的 cbuffer/pool
+    绑定条目(忠实字节搬运自 donor character_default.mmtr; 详见 json 内 _comment)。
+
+    无文件时返回 None(旧预设未重新抽取时的兼容路径; 调用方应回退到旧的字节偏移重定位)。
+    """
+    p = base_pt_bindings_path()
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def info():

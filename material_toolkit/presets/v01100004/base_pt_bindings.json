@@ -1,0 +1,487 @@
+{
+ "_comment": "5条基础程序记录(PreTransformStaticCS/SkinningCS/StaticWithNormCS/SkinningWithNormCS/ShadowStatic)真实绑定需求, 直接从各自blob自身的RDEF解析得出(2026-11-30, 权威来源=character_default.mmtr donor的真实字节码本身, 非猜测)。cbuffer每个成员含start(字节偏移)和size(字节数),用于构建param表的(size<<16)|offset打包字段。desc数组编码: 每条目8字节=[vs_reg(u32,恒0),code(u32)]; code=(type<<24)|(stage<<16)|(bind_point<<8);cbuffer类型0xff, SRV/UAV统一类型0x80(desc层面不区分SRV/UAV, 只有+0x08c/+0x09c两个不同指针字段区分组别); stage: CS=0x20, VS=0x01(ShadowStatic用)。",
+ "donor": "character_default.mmtr.1808168797",
+ "records": [
+  {
+   "name": "PreTransformStaticCS",
+   "stage": 32,
+   "cbuffers": [
+    {
+     "name": "RootConstant",
+     "size": 16,
+     "count": 1,
+     "members": [
+      {
+       "name": "constant32Bits",
+       "start": 0,
+       "size": 4
+      }
+     ]
+    },
+    {
+     "name": "cbCSSkinning",
+     "size": 48,
+     "count": 11,
+     "members": [
+      {
+       "name": "cVertexCount",
+       "start": 0,
+       "size": 4
+      },
+      {
+       "name": "cUVCount",
+       "start": 4,
+       "size": 4
+      },
+      {
+       "name": "reserved",
+       "start": 8,
+       "size": 8
+      },
+      {
+       "name": "cVertexPositionByteOffset",
+       "start": 16,
+       "size": 4
+      },
+      {
+       "name": "cVertexNormalByteOffset",
+       "start": 20,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoordByteOffset",
+       "start": 24,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoord2ByteOffset",
+       "start": 28,
+       "size": 4
+      },
+      {
+       "name": "cVertexSkinWeightByteOffset",
+       "start": 32,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPositionByteOffset",
+       "start": 36,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPrevPositionByteOffset",
+       "start": 40,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexNormalByteOffset",
+       "start": 44,
+       "size": 4
+      }
+     ]
+    }
+   ],
+   "srvs": [
+    "InstanceWorldInfo",
+    "InputByteBuffer"
+   ],
+   "uavs": [
+    "bDestPosVB"
+   ]
+  },
+  {
+   "name": "PreTransformSkinningCS",
+   "stage": 32,
+   "cbuffers": [
+    {
+     "name": "RootConstant",
+     "size": 16,
+     "count": 1,
+     "members": [
+      {
+       "name": "constant32Bits",
+       "start": 0,
+       "size": 4
+      }
+     ]
+    },
+    {
+     "name": "cbCSSkinning",
+     "size": 48,
+     "count": 11,
+     "members": [
+      {
+       "name": "cVertexCount",
+       "start": 0,
+       "size": 4
+      },
+      {
+       "name": "cUVCount",
+       "start": 4,
+       "size": 4
+      },
+      {
+       "name": "reserved",
+       "start": 8,
+       "size": 8
+      },
+      {
+       "name": "cVertexPositionByteOffset",
+       "start": 16,
+       "size": 4
+      },
+      {
+       "name": "cVertexNormalByteOffset",
+       "start": 20,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoordByteOffset",
+       "start": 24,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoord2ByteOffset",
+       "start": 28,
+       "size": 4
+      },
+      {
+       "name": "cVertexSkinWeightByteOffset",
+       "start": 32,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPositionByteOffset",
+       "start": 36,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPrevPositionByteOffset",
+       "start": 40,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexNormalByteOffset",
+       "start": 44,
+       "size": 4
+      }
+     ]
+    }
+   ],
+   "srvs": [
+    "SkinningMatrices",
+    "InstanceWorldInfo",
+    "InputByteBuffer"
+   ],
+   "uavs": [
+    "bDestPosVB"
+   ]
+  },
+  {
+   "name": "PreTransformStaticWithNormCS",
+   "stage": 32,
+   "cbuffers": [
+    {
+     "name": "RootConstant",
+     "size": 16,
+     "count": 1,
+     "members": [
+      {
+       "name": "constant32Bits",
+       "start": 0,
+       "size": 4
+      }
+     ]
+    },
+    {
+     "name": "cbCSSkinning",
+     "size": 48,
+     "count": 11,
+     "members": [
+      {
+       "name": "cVertexCount",
+       "start": 0,
+       "size": 4
+      },
+      {
+       "name": "cUVCount",
+       "start": 4,
+       "size": 4
+      },
+      {
+       "name": "reserved",
+       "start": 8,
+       "size": 8
+      },
+      {
+       "name": "cVertexPositionByteOffset",
+       "start": 16,
+       "size": 4
+      },
+      {
+       "name": "cVertexNormalByteOffset",
+       "start": 20,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoordByteOffset",
+       "start": 24,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoord2ByteOffset",
+       "start": 28,
+       "size": 4
+      },
+      {
+       "name": "cVertexSkinWeightByteOffset",
+       "start": 32,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPositionByteOffset",
+       "start": 36,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPrevPositionByteOffset",
+       "start": 40,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexNormalByteOffset",
+       "start": 44,
+       "size": 4
+      }
+     ]
+    }
+   ],
+   "srvs": [
+    "InstanceWorldInfo",
+    "InputByteBuffer"
+   ],
+   "uavs": [
+    "bDestPosVB"
+   ]
+  },
+  {
+   "name": "PreTransformSkinningWithNormCS",
+   "stage": 32,
+   "cbuffers": [
+    {
+     "name": "RootConstant",
+     "size": 16,
+     "count": 1,
+     "members": [
+      {
+       "name": "constant32Bits",
+       "start": 0,
+       "size": 4
+      }
+     ]
+    },
+    {
+     "name": "cbCSSkinning",
+     "size": 48,
+     "count": 11,
+     "members": [
+      {
+       "name": "cVertexCount",
+       "start": 0,
+       "size": 4
+      },
+      {
+       "name": "cUVCount",
+       "start": 4,
+       "size": 4
+      },
+      {
+       "name": "reserved",
+       "start": 8,
+       "size": 8
+      },
+      {
+       "name": "cVertexPositionByteOffset",
+       "start": 16,
+       "size": 4
+      },
+      {
+       "name": "cVertexNormalByteOffset",
+       "start": 20,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoordByteOffset",
+       "start": 24,
+       "size": 4
+      },
+      {
+       "name": "cVertexTexcoord2ByteOffset",
+       "start": 28,
+       "size": 4
+      },
+      {
+       "name": "cVertexSkinWeightByteOffset",
+       "start": 32,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPositionByteOffset",
+       "start": 36,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexPrevPositionByteOffset",
+       "start": 40,
+       "size": 4
+      },
+      {
+       "name": "cDstVertexNormalByteOffset",
+       "start": 44,
+       "size": 4
+      }
+     ]
+    }
+   ],
+   "srvs": [
+    "SkinningMatrices",
+    "InstanceWorldInfo",
+    "InputByteBuffer"
+   ],
+   "uavs": [
+    "bDestPosVB"
+   ]
+  },
+  {
+   "name": "ShadowStatic",
+   "stage": 1,
+   "cbuffers": [
+    {
+     "name": "SceneInfo",
+     "size": 512,
+     "count": 16,
+     "members": [
+      {
+       "name": "viewProjMat",
+       "start": 0,
+       "size": 64
+      },
+      {
+       "name": "transposeViewMat",
+       "start": 64,
+       "size": 48
+      },
+      {
+       "name": "transposeViewInvMat",
+       "start": 112,
+       "size": 48
+      },
+      {
+       "name": "projElement",
+       "start": 160,
+       "size": 32
+      },
+      {
+       "name": "projInvElements",
+       "start": 192,
+       "size": 32
+      },
+      {
+       "name": "viewProjInvMat",
+       "start": 224,
+       "size": 64
+      },
+      {
+       "name": "prevViewProjMat",
+       "start": 288,
+       "size": 64
+      },
+      {
+       "name": "ZToLinear",
+       "start": 352,
+       "size": 12
+      },
+      {
+       "name": "subdivisionLevel",
+       "start": 364,
+       "size": 4
+      },
+      {
+       "name": "screenSize",
+       "start": 368,
+       "size": 8
+      },
+      {
+       "name": "screenInverseSize",
+       "start": 376,
+       "size": 8
+      },
+      {
+       "name": "cullingHelper",
+       "start": 384,
+       "size": 8
+      },
+      {
+       "name": "cameraNearPlane",
+       "start": 392,
+       "size": 4
+      },
+      {
+       "name": "cameraFarPlane",
+       "start": 396,
+       "size": 4
+      },
+      {
+       "name": "viewFrustum",
+       "start": 400,
+       "size": 96
+      },
+      {
+       "name": "clipplane",
+       "start": 496,
+       "size": 16
+      }
+     ]
+    },
+    {
+     "name": "ShadowCastInfo",
+     "size": 16,
+     "count": 3,
+     "members": [
+      {
+       "name": "shadowCastDepthBias",
+       "start": 0,
+       "size": 4
+      },
+      {
+       "name": "shadowCastSlopeBias",
+       "start": 4,
+       "size": 4
+      },
+      {
+       "name": "shadowCastReserve",
+       "start": 8,
+       "size": 8
+      }
+     ]
+    },
+    {
+     "name": "RootConstant",
+     "size": 16,
+     "count": 1,
+     "members": [
+      {
+       "name": "constant32Bits",
+       "start": 0,
+       "size": 4
+      }
+     ]
+    }
+   ],
+   "srvs": [
+    "InstanceWorldInfo"
+   ],
+   "uavs": []
+  }
+ ]
+}
