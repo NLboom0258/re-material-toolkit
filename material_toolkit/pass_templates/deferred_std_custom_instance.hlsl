@@ -18,6 +18,7 @@ struct PSIn
     float4 svpos : SV_Position;   // reg0
 //__INTERP_DECL__
     nointerpolation float idx : NOINTERPOLATOR0; // reg6  材质实例索引
+    bool isFrontFace : SV_IsFrontFace;   // 系统值须排在插值字段之后(D3D 签名规则); 经预设输入 isFrontFace 供材质读取
 };
 
 // ---- 输出签名(4 张 GBuffer) ----

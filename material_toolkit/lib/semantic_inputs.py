@@ -50,6 +50,8 @@ STAGE_VALUES = {
     "svpos":        {"ps": "i.svpos", "vs": "_vs_svpos", "depth": "i.svpos"},
     "prevClip":     {"ps": "float4(i.v4.zw, 0.0, i.v5.x)", "vs": "_vs_pclip",
                      "depth": "float4(i.v4.zw, 0.0, i.v5.x)"},
+    # 光栅化阶段直给 PS 的系统值(不经 VS、不占插值寄存器); VS/深度 PS 拿不到 ⇒ 填 None。
+    "isFrontFace":  {"ps": "i.isFrontFace", "vs": None, "depth": None},
     # 仅顶点阶段有意义的量: PS/深度阶段拿不到(骨骼矩阵只给 VS) ⇒ 填 None 报“不支持”。
     # 它们的具体值由 vs_gen 按 world 硬编码(见 build_from_spec), 这里的 0u 只是占位。
     "variantKind":  {"ps": None, "vs": "0u", "depth": None},

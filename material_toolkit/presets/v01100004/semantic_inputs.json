@@ -229,6 +229,25 @@
       }
     },
     {
+      "name": "isFrontFace",
+      "group": "几何",
+      "stages": [
+        "ps"
+      ],
+      "desc": "该像素所在三角形是否朝向摄像机(正面); 由光栅化阶段直接给值, 不占用插值寄存器、不新增引擎依赖。双面材质翻转法线等效果用它(游戏原版的 Deferred 无标志变体在打包法线前就是这样用的)",
+      "depends": [],
+      "values": [
+        "isFrontFace"
+      ],
+      "field": {
+        "name": "isFrontFace",
+        "type": "bool"
+      },
+      "impl": [
+        "mi.isFrontFace = G.isFrontFace;"
+      ]
+    },
+    {
       "name": "variantKind",
       "group": "骨骼",
       "stages": [

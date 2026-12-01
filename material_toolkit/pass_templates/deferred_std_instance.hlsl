@@ -18,6 +18,7 @@ struct PSIn
     float4 svpos : SV_Position;   // reg0
 //__INTERP_DECL__
     nointerpolation float idx : NOINTERPOLATOR0; // reg6  材质实例索引
+    bool isFrontFace : SV_IsFrontFace;   // 系统值须排在插值字段之后(D3D 签名规则); 不占插值寄存器
 };
 
 // ---- 输出签名(4 张 GBuffer) ----
@@ -96,6 +97,8 @@ PSOut main(PSIn i)
 
     float3 nt = normalize(m.NormalTS);
     float3 nrm = normalize(N * nt.z + T * nt.x + B * nt.y);
+    // ---- 3b. 双面翻转(固定逻辑; 同原版 Deferred: 背面三角形翻转世界法线, 使光照方向一致) ----
+    nrm = i.isFrontFace ? nrm : -nrm;
     float2 encN = OctEncodeNormal(nrm).xy;
 
     PSOut o;
