@@ -19,7 +19,9 @@ from material_toolkit.lib import material_asset as MA  # noqa: E402
 # 1) 默认材质不变
 src0 = MP.default_material("deferred_std")
 d0, _r0 = NG.build(src0, "Deferred", "deferred_std")
-assert len(d0) == 592987, ("默认材质大小变了", len(d0))
+# 2026-12-01 isFrontFace(双面翻转)接入 deferred_std 模板后基线字节数变为 594386
+# (PSIn 新增 SV_IsFrontFace 字段 + 打包前固定翻转逻辑, 见 commit 9358e0f)。
+assert len(d0) == 594386, ("默认材质大小变了", len(d0))
 
 EXTRA = (
     "struct MyLight { float3 dir; float3 color; };\n"
