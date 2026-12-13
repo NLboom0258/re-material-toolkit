@@ -23,7 +23,8 @@ try:
     from . import rdef as R
     from . import mmtr_tail as T
     from . import vs_gen as VG
-    from .mmtr_build import SKELETON_HI, REC_LO, REC_SIZE, normalize_base_records
+    from .mmtr_build import (SKELETON_HI, REC_LO, REC_SIZE, normalize_base_records,
+                             BASE_STAGE_FIELDS)
     from .hashes import ascii_hash
 except ImportError:  # 允许脚本直接 import
     import sys
@@ -36,7 +37,8 @@ except ImportError:  # 允许脚本直接 import
     import rdef as R
     import mmtr_tail as T
     import vs_gen as VG
-    from mmtr_build import SKELETON_HI, REC_LO, REC_SIZE, normalize_base_records
+    from mmtr_build import (SKELETON_HI, REC_LO, REC_SIZE, normalize_base_records,
+                            BASE_STAGE_FIELDS)
     from hashes import ascii_hash
 
 _UAV_TYPES = (4, 6, 8, 9, 10, 11)   # 不含 7(BYTEADDRESS=SRV)
@@ -942,6 +944,28 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
     struct.pack_into("<I", head, 0x08, blob_start)
     struct.pack_into("<I", head, 0x10, str_base + str_rel[info.get("str10") or ""])
 
+    # 8a前) 基础记录缺失的 stage 从第 2 个 272 条区块的同名记录补齐。
+    #     pt.bin 里 ShadowStatic 的 VS 指向 donor 自己的 VS; 本工具的 VS 是自生的,
+    #     内容不同, 按内容映射必然落空(pt_miss) → 第 1 区块的 ShadowStatic 没有 VS。
+    #     同名记录在第 2 区块由变体路径(第 6 步)构建, 带的正是本工具自生的 VS。
+    #     v0.1.6 时第 2~4 区块恰好完整, 引擎在 DX11 下选到的是它们, 所以没出问题;
+    #     v0.1.7 起整块复制第 1 区块, 缺 VS 的记录被复制到全部 4 份, DX11 拿
+    #     InputLayout 元素表(+0x40) 加空 VS 调 CreateInputLayout → E_INVALIDARG 崩溃。
+    #     这里只补"第 1 区块为空、第 2 区块成对存在"的 stage, 绑定字段不动。
+    base_filled = []
+    for _ri in range(5):
+        _dst = 0x10 + _ri * 264
+        _src = 0x10 + (272 + _ri) * 264
+        if _u32(head, _dst) != _u32(head, _src):  # +0x00 = 名字指针, 必须同名
+            continue
+        for _po, _so in BASE_STAGE_FIELDS:
+            _sp = struct.unpack_from("<Q", head, _src + _po)[0]
+            _ss = _u32(head, _src + _so)
+            if struct.unpack_from("<Q", head, _dst + _po)[0] == 0 and _sp and _ss:
+                struct.pack_into("<Q", head, _dst + _po, _sp)
+                struct.pack_into("<I", head, _dst + _so, _ss)
+                base_filled.append((_ri, _po))
+
     # 8a) 前 5 条基础记录的 stage 指针/大小归一化:
     #     pt.bin 重定位找不到 blob 时只把指针写 0, 大小字段会留下 → "有大小没指针",
     #     游戏能跑, 但第三方工具(REasy 等)会拒读。详见 mmtr_build.normalize_base_records。
@@ -990,7 +1014,7 @@ def build(material_src, pass_name="Deferred", template="deferred_bare", iface=No
         "size": len(out), "blob_start": blob_start, "n_blobs": len(off_of),
         "ps_size": len(ps_blob), "records": len(slots),
         "groups": len(order), "str10": info.get("str10"),
-        "pt_miss": pt_miss, "pt_nomap": pt_nomap, "base_fixed": base_fixed,
+        "pt_miss": pt_miss, "pt_nomap": pt_nomap, "base_fixed": base_fixed, "base_filled": base_filled,
         "boundary": boundary, "boundary_pairs": len(_seen),
         "tex_regs": tex_regs, "tex_gap": tex_gap,
         "vs_gen": vs_stat["gen"], "vs_bank": vs_stat["bank"],

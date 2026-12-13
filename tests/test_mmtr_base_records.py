@@ -87,4 +87,38 @@ assert isinstance(rep.get("base_fixed"), list), rep.get("base_fixed")
 assert_paired(data, "default build")
 print("base_fixed (default build):", rep["base_fixed"])
 
+# ---- 3) DX11 CreateInputLayout 不变量(v0.1.7 崩溃回归) ----
+#   基础记录若带 InputLayout 元素表指针(+0x40), 就必须带 VS(+0x08/+0x10 + 大小),
+#   否则 DX11 下 CreateInputLayout 拿到空字节码 → E_INVALIDARG → 游戏崩溃。
+#   4 个 272 条区块(引擎按设备能力位选 1 份用)都要满足, 且 4 份逐字节一致。
+BLK = 272 * 264
+blocks = [data[0x10 + b * BLK: 0x10 + (b + 1) * BLK] for b in range(4)]
+assert all(blk == blocks[0] for blk in blocks), "4 个区块不一致"
+for b in range(4):
+    for i in range(MB.BASE_REC_N):
+        o = 0x10 + b * BLK + i * MB.BASE_REC_SIZE
+        il = struct.unpack_from("<I", data, o + 0x40)[0]
+        vp = struct.unpack_from("<Q", data, o + 0x08)[0]
+        vs = struct.unpack_from("<I", data, o + 0xB8)[0]
+        if il:
+            assert vp and vs, ("有 InputLayout 却没有 VS", b, i, hex(il))
+print("base_filled (default build):", rep.get("base_filled"))
+
+# ---- 4) 与真实 donor 对照: 基础记录"非零字段集合"不得少于原版(有 donor 才跑) ----
+DONOR = (r"E:\Project\Other\Mod\REEngine\DMC\DMC5\Unpack\natives\x64"
+         r"\mastermaterial\master\character_default.mmtr.1808168797")
+if os.path.isfile(DONOR):
+    don = open(DONOR, "rb").read()
+
+    def nz(buf, i):
+        o = 0x10 + i * MB.BASE_REC_SIZE
+        return {k * 4 for k in range(MB.BASE_REC_SIZE // 4)
+                if struct.unpack_from("<I", buf, o + k * 4)[0]}
+    for i in range(MB.BASE_REC_N):
+        miss = nz(don, i) - nz(data, i)
+        assert not miss, ("基础记录缺少原版有值的字段", i, sorted(hex(m) for m in miss))
+    print("donor 对照: 5 条基础记录字段齐全")
+else:
+    print("(跳过 donor 对照: 本机没有", DONOR, ")")
+
 print("PASS test_mmtr_base_records: 指针/大小成对(合成 + 真实生成)")
