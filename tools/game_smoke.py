@@ -35,6 +35,7 @@
   python tools/game_smoke.py --mmat X.mmat.json           # 测某个材质资产
   python tools/game_smoke.py --mmtr X.mmtr.1808168797     # 测现成的 mmtr 文件
   选项: --api dx11 dx12（默认两个都跑） --observe 30 --game <游戏根>
+  游戏根: --game > 环境变量 DMC5_GAME_ROOT > 在本机 Steam 库里自动找(读注册表 + libraryfolders.vdf)
 退出码: 0=全部通过 1=有崩溃 2=流程没跑通(未判定)
 
 实测要点(2026-12-13):
@@ -68,7 +69,7 @@ from material_toolkit.lib import rbridge as rb  # noqa: E402
 from material_toolkit.lib import psession as ps  # noqa: E402
 from material_toolkit.lib import mdf2 as mdf2lib  # noqa: E402
 
-DEFAULT_GAME = r"E:\SteamLibrary\steamapps\common\Devil May Cry 5"
+STEAM_DIR_NAME = "Devil May Cry 5"   # 游戏根不写死, 见 find_game_root()
 EXE = "DevilMayCry5.exe"
 INI = "dmc5config.ini"
 INI_BAK = INI + ".mmtr_smoke.bak"         # 中断恢复用（正常结束后删除）
@@ -79,6 +80,50 @@ API_VALUE = {"dx11": "DirectX11", "dx12": "DirectX12"}
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 WM_CLOSE = 0x0010
+
+
+# ---------------------------------------------------------------- 游戏根目录
+def _steam_libraries():
+    """本机所有 Steam 库目录(读注册表里的 Steam 安装位置 + steamapps/libraryfolders.vdf)。"""
+    roots = []
+    try:
+        import winreg
+        for hive, key, val in ((winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+                               (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath")):
+            try:
+                with winreg.OpenKey(hive, key) as k:
+                    roots.append(os.path.normpath(winreg.QueryValueEx(k, val)[0]))
+            except OSError:
+                pass
+    except ImportError:
+        pass
+    libs = []
+    for r in dict.fromkeys(roots):
+        libs.append(r)
+        vdf = os.path.join(r, "steamapps", "libraryfolders.vdf")
+        try:
+            txt = open(vdf, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
+            libs.append(os.path.normpath(m.group(1).replace("\\\\", "\\")))
+    return list(dict.fromkeys(libs))
+
+
+def find_game_root(arg=None):
+    """--game > 环境变量 DMC5_GAME_ROOT > 在 Steam 库里找。返回 (路径, 来源) 或 (None, 原因)。"""
+    def ok(p):
+        return p and os.path.isfile(os.path.join(p, EXE))
+    if arg:
+        return (arg, "--game") if ok(arg) else (None, "--game 指定的目录里没有 %s: %s" % (EXE, arg))
+    env = os.environ.get("DMC5_GAME_ROOT")
+    if env:
+        return (env, "DMC5_GAME_ROOT") if ok(env) else (None, "DMC5_GAME_ROOT 目录里没有 %s: %s" % (EXE, env))
+    for lib in _steam_libraries():
+        p = os.path.join(lib, "steamapps", "common", STEAM_DIR_NAME)
+        if ok(p):
+            return p, "Steam 库自动查找"
+    return None, "找不到游戏目录: 请用 --game <游戏根> 或设置环境变量 DMC5_GAME_ROOT"
 
 
 # ---------------------------------------------------------------- 日志
@@ -568,7 +613,8 @@ def main():
     g.add_argument("--mmat", help="材质资产 .mmat.json")
     g.add_argument("--mmtr", help="现成的 mmtr 文件")
     ap.add_argument("--api", nargs="+", choices=list(API_VALUE), default=["dx11", "dx12"])
-    ap.add_argument("--game", default=DEFAULT_GAME)
+    ap.add_argument("--game", default=None,
+                    help="游戏根目录(缺省: 环境变量 DMC5_GAME_ROOT, 再缺省: 在 Steam 库里自动找)")
     ap.add_argument("--observe", type=int, default=30, help="替换后观察秒数")
     ap.add_argument("--settle", type=int, default=5, help="场景就绪后先等几秒再替换")
     ap.add_argument("--warmup", type=int, default=45, help="主窗口出现后静置几秒(不调桥)")
@@ -578,6 +624,12 @@ def main():
     args = ap.parse_args()
 
     log = Log(os.path.join(args.logdir, time.strftime("%Y%m%d_%H%M%S")))
+    game, how = find_game_root(args.game)
+    if not game:
+        log(how)
+        return 2
+    args.game = game
+    log("游戏目录: %s (%s)" % (game, how))
     if game_pids():
         log("游戏已在运行——为避免打断你，本脚本不会接管运行中的游戏。请先关闭游戏。")
         return 2
