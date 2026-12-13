@@ -52,4 +52,4 @@ reframework/plugins/managed/dependencies/Hexa.NET.ImGui.dll
 - **仅适用于 Devil May Cry 5**（其他 RE Engine 游戏未适配 / 未验证）。
 - **不含 C# API**：`REFramework.NET.dll`、`managed/dependencies/*`、`Ijwhost.dll` 属于 REF 本体、与 REF 版本绑定；mod 管理器在禁用 / 卸载时会删掉该 mod 装过的所有文件 —— 把 API 打进 mod，卸载就会连带废掉其他所有 C# 插件。
 - 与工具本体同以 **GPL-3.0** 分发；非官方，与 Capcom 无关联；**不含**任何游戏原始资产。
-- 插件源码的唯一真源在项目仓库 `tools/ref_preview/mmtr_bridge.cs`，本包为构建产物。
+- 插件以 C# 源码形式发布：包内 `reframework/plugins/source/mmtr_bridge.cs` 即完整源码，由 REFramework.NET 在游戏启动时编译，没有另外的二进制。
