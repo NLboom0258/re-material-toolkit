@@ -7343,6 +7343,55 @@ class Mdf2Tabs(QTabWidget):
             self.new_tab()
 
 
+class _UpdateSignals(QObject):
+    done = Signal(object, bool)      # (结果 dict 或 异常文本, 是否手动触发)
+
+
+class UpdateDialog(QDialog):
+    """有新版本: 显示 Release 正文(Markdown) + 打开发布页 / 跳过此版本 / 以后再说。"""
+
+    def __init__(self, parent, latest, current):
+        super().__init__(parent)
+        self.setWindowTitle("发现新版本")
+        self.resize(720, 560)
+        self.skip = False
+        lay = QVBoxLayout(self)
+        cur = ".".join(map(str, current)) if current else "?"
+        lay.addWidget(QLabel("<b>%s</b>（%s）已发布，当前版本 %s。" % (
+            latest["name"], latest["published"][:10], cur)))
+        body = QTextEdit()
+        body.setReadOnly(True)
+        body.setMarkdown(latest["body"] or "（这个版本没有写说明）")
+        lay.addWidget(body, 1)
+        tip = QLabel("下载新的发布包，解压后覆盖到当前目录即可（一键更新以后再做）。"
+                     "自己写的函数库函数（functions/ 里不在发布包中的 .hlsl）覆盖时不受影响。")
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
+        row = QHBoxLayout()
+        b_open = QPushButton("打开发布页")
+        b_skip = QPushButton("跳过此版本")
+        b_later = QPushButton("以后再说")
+        row.addWidget(b_open)
+        row.addStretch(1)
+        row.addWidget(b_skip)
+        row.addWidget(b_later)
+        lay.addLayout(row)
+        url = latest["url"]
+
+        def _open():
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(url))
+            self.accept()
+
+        def _skip():
+            self.skip = True
+            self.accept()
+        b_open.clicked.connect(_open)
+        b_skip.clicked.connect(_skip)
+        b_later.clicked.connect(self.reject)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -7360,6 +7409,98 @@ class MainWindow(QMainWindow):
         self.tabs = tabs
         self.setCentralWidget(tabs)
         self.setAcceptDrops(True)
+        self._init_update_check()
+
+    # ---- 版本检查(只提示, 不下载; 见 material_toolkit/lib/updater.py) ----
+    def _init_update_check(self):
+        from material_toolkit.lib import updater as upd
+        self._upd = upd
+        self._upd_latest = None
+        self._upd_sig = _UpdateSignals()
+        self._upd_sig.done.connect(self._update_checked)
+        btn = QToolButton()
+        btn.setAutoRaise(True)
+        btn.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(btn)
+        self._act_upd_check = menu.addAction("检查更新", lambda: self._start_update_check(True))
+        self._act_upd_show = menu.addAction("查看新版本说明", self._show_update)
+        self._act_upd_show.setVisible(False)
+        menu.addSeparator()
+        self._act_upd_auto = menu.addAction("启动时自动检查（每天一次）")
+        self._act_upd_auto.setCheckable(True)
+        self._act_upd_auto.setChecked(upd.auto_enabled(upd.load_state()))
+        self._act_upd_auto.toggled.connect(self._set_update_auto)
+        btn.setMenu(menu)
+        self._upd_btn = btn
+        self._set_update_button(None)
+        self.tabs.setCornerWidget(btn, Qt.TopRightCorner)
+        # 测试 / 截图(offscreen)和显式关闭时不联网
+        headless = (os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+                    or os.environ.get("RMT_NO_UPDATE_CHECK"))
+        if not headless and upd.due(upd.load_state()):
+            QTimer.singleShot(3000, lambda: self._start_update_check(False))
+
+    def _set_update_button(self, latest):
+        cur = self._upd.current_version()
+        if latest:
+            self._upd_btn.setText("  有新版本 %s  " % latest["tag"])
+            self._upd_btn.setStyleSheet("color:#1a7f37; font-weight:bold")
+            self._upd_btn.setToolTip("当前 v%s，点开查看新版本说明" % cur)
+        else:
+            src = "（源码运行）" if self._upd.is_source_checkout() else ""
+            self._upd_btn.setText("  v%s%s  " % (cur, src))
+            self._upd_btn.setStyleSheet("")
+            self._upd_btn.setToolTip("检查更新")
+        self._act_upd_show.setVisible(bool(latest))
+
+    def _set_update_auto(self, on):
+        st = self._upd.load_state()
+        st["auto"] = bool(on)
+        self._upd.save_state(st)
+
+    def _start_update_check(self, manual):
+        import threading
+
+        def work():
+            try:
+                res = self._upd.check()
+            except Exception as e:  # noqa: BLE001
+                res = str(e)
+            self._upd_sig.done.emit(res, manual)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_checked(self, res, manual):
+        upd = self._upd
+        st = upd.load_state()
+        if isinstance(res, str):
+            if manual:
+                QMessageBox.warning(self, "检查更新失败",
+                                    "%s\n\n可以稍后再试，或直接打开发布页：\n%s"
+                                    % (res, upd.RELEASES_PAGE))
+            return
+        st["last_check"] = time.time()
+        upd.save_state(st)
+        latest = res["latest"] if res["newer"] else None
+        self._upd_latest = latest
+        self._set_update_button(latest)
+        if not latest:
+            if manual:
+                QMessageBox.information(self, "检查更新", "已经是最新版本（v%s）。"
+                                        % upd.current_version())
+            return
+        if manual or not upd.is_skipped(st, latest):
+            self._show_update()
+
+    def _show_update(self):
+        latest = self._upd_latest
+        if not latest:
+            return
+        dlg = UpdateDialog(self, latest, self._upd.parse_version(self._upd.current_version()))
+        dlg.exec()
+        if dlg.skip:
+            st = self._upd.load_state()
+            st["skip"] = latest["tag"]
+            self._upd.save_state(st)
 
     def closeEvent(self, e):
         # 后台探活线程不给它拖住退出（ping 最长 1.2s）

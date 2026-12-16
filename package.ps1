@@ -30,6 +30,15 @@ param(
 )
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+# ---- version must match material_toolkit/lib/version.py (single source of truth) ----
+$verFile = Join-Path $root "material_toolkit\lib\version.py"
+$verLine = Select-String -LiteralPath $verFile -Pattern '^__version__\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $verLine) { throw "cannot read __version__ from $verFile" }
+$codeVersion = $verLine.Matches[0].Groups[1].Value
+if ($codeVersion -ne $Version) {
+    throw ("-Version " + $Version + " does not match version.py (" + $codeVersion + "). Bump version.py and commit first.")
+}
 $stage = Join-Path $root "build\re-material-toolkit-$Version"
 $dist = Join-Path $root "dist"
 
