@@ -32,9 +32,10 @@ def sync_mdf2(mdf2: Mdf2, mmtr: Mmtr, cbuffer: str = "UserMaterial",
       pruned = 删除参数条目总数;
       report = [(材质名, [新增参数名...]), ...]
     """
-    members = mmtr.cbuffer_members(cbuffer)
-    if not members:
-        raise ValueError(f"cbuffer {cbuffer!r} not found in mmtr")
+    # mmtr 没有该 cbuffer = 材质没有参数(合法): 生成器只在 HLSL 真的声明了材质参数时
+    # 才产出 UserMaterial(绑定表来自 RDEF 反射)。按"参数表为空"处理, 不能报错 ——
+    # 否则无参数材质导出实例 / 换母材质都会失败("cbuffer 'UserMaterial' not found")。
+    members = mmtr.cbuffer_members(cbuffer) or []
     names_in_mmtr = {m.name for m in members}
 
     targets = mdf2.materials
