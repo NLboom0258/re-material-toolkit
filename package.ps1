@@ -136,6 +136,12 @@ if ($TranslatorExe -and (Test-Path -LiteralPath $TranslatorExe)) {
     Write-Warning "no hlsl_blend_dxbc_translator.exe (optional). Pass -TranslatorExe to include it."
 }
 
+# ---- release manifest (one-click update verifies against it; must be the last step before zip) ----
+$libDir = Join-Path $root "material_toolkit\lib"
+$py = "import sys; sys.path.insert(0, r'" + $libDir + "'); import update_apply as U; m = U.write_manifest(r'" + $stage + "', '" + $Version + "'); print('  manifest: %d files' % len(m['files']))"
+& python -B -c $py
+if ($LASTEXITCODE -ne 0) { throw "failed to write release_manifest.json (python required)" }
+
 # ---- zip ----
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $zip = Join-Path $dist "re-material-toolkit-$Version.zip"

@@ -7345,16 +7345,19 @@ class Mdf2Tabs(QTabWidget):
 
 class _UpdateSignals(QObject):
     done = Signal(object, bool)      # (结果 dict 或 异常文本, 是否手动触发)
+    progress = Signal(int, int)      # 下载进度 (已下载, 总字节)
+    prepared = Signal(object)        # 一键更新准备结果 dict 或 异常文本
 
 
 class UpdateDialog(QDialog):
-    """有新版本: 显示 Release 正文(Markdown) + 打开发布页 / 跳过此版本 / 以后再说。"""
+    """有新版本: 显示 Release 正文(Markdown) + 一键更新 / 打开发布页 / 跳过此版本 / 以后再说。"""
 
-    def __init__(self, parent, latest, current):
+    def __init__(self, parent, latest, current, can_update=(False, "")):
         super().__init__(parent)
         self.setWindowTitle("发现新版本")
-        self.resize(720, 560)
+        self.resize(720, 580)
         self.skip = False
+        self.do_update = False
         lay = QVBoxLayout(self)
         cur = ".".join(map(str, current)) if current else "?"
         lay.addWidget(QLabel("<b>%s</b>（%s）已发布，当前版本 %s。" % (
@@ -7363,14 +7366,30 @@ class UpdateDialog(QDialog):
         body.setReadOnly(True)
         body.setMarkdown(latest["body"] or "（这个版本没有写说明）")
         lay.addWidget(body, 1)
-        tip = QLabel("下载新的发布包，解压后覆盖到当前目录即可（一键更新以后再做）。"
-                     "自己写的函数库函数（functions/ 里不在发布包中的 .hlsl）覆盖时不受影响。")
+        ok, why = can_update
+        has_pkg = bool((latest.get("asset") or {}).get("url"))
+        self.chk_funcs = QCheckBox("用新版覆盖工具自带的函数库函数（你改过的会先备份）")
+        self.chk_funcs.setToolTip(
+            "不勾选：你改过的自带函数保持原样，没改过的照常更新。\n"
+            "勾选：自带函数一律换成新版，你改过的那份先备份到 update_backup/。\n"
+            "你自己新加的函数任何情况下都不会动。")
+        lay.addWidget(self.chk_funcs)
+        if ok and has_pkg:
+            tip = QLabel("一键更新：下载并校验发布包后关闭工具，替换完成会自动重新打开。"
+                         "被替换的文件都会先备份到安装目录的 update_backup/。")
+        else:
+            tip = QLabel("无法一键更新：%s。可以打开发布页下载，解压覆盖到当前目录。"
+                         % (why or "这个 Release 没有发布包"))
+            self.chk_funcs.setVisible(False)
         tip.setWordWrap(True)
         lay.addWidget(tip)
         row = QHBoxLayout()
+        b_upd = QPushButton("一键更新")
+        b_upd.setVisible(ok and has_pkg)
         b_open = QPushButton("打开发布页")
         b_skip = QPushButton("跳过此版本")
         b_later = QPushButton("以后再说")
+        row.addWidget(b_upd)
         row.addWidget(b_open)
         row.addStretch(1)
         row.addWidget(b_skip)
@@ -7387,6 +7406,11 @@ class UpdateDialog(QDialog):
         def _skip():
             self.skip = True
             self.accept()
+
+        def _upd():
+            self.do_update = True
+            self.accept()
+        b_upd.clicked.connect(_upd)
         b_open.clicked.connect(_open)
         b_skip.clicked.connect(_skip)
         b_later.clicked.connect(self.reject)
@@ -7439,6 +7463,8 @@ class MainWindow(QMainWindow):
                     or os.environ.get("RMT_NO_UPDATE_CHECK"))
         if not headless and upd.due(upd.load_state()):
             QTimer.singleShot(3000, lambda: self._start_update_check(False))
+        if not headless:
+            QTimer.singleShot(500, self._show_update_result)
 
     def _set_update_button(self, latest):
         cur = self._upd.current_version()
@@ -7495,12 +7521,117 @@ class MainWindow(QMainWindow):
         latest = self._upd_latest
         if not latest:
             return
-        dlg = UpdateDialog(self, latest, self._upd.parse_version(self._upd.current_version()))
+        dlg = UpdateDialog(self, latest, self._upd.parse_version(self._upd.current_version()),
+                           self._upd.can_self_update())
         dlg.exec()
         if dlg.skip:
             st = self._upd.load_state()
             st["skip"] = latest["tag"]
             self._upd.save_state(st)
+        elif dlg.do_update:
+            self._start_self_update(latest, dlg.chk_funcs.isChecked())
+
+    # ---- 一键更新: 后台下载+校验+解包+预演 -> 确认 -> 交给应用脚本, 工具退出 ----
+    def _start_self_update(self, latest, overwrite_funcs):
+        import threading
+        from PySide6.QtWidgets import QProgressDialog
+        self._upd_overwrite = overwrite_funcs
+        pd = QProgressDialog("正在下载 %s ..." % latest["tag"], None, 0, 100, self)
+        pd.setWindowTitle("一键更新")
+        pd.setMinimumDuration(0)
+        pd.setAutoClose(False)
+        pd.setValue(0)
+        self._upd_pd = pd
+        self._upd_tag = latest["tag"]
+        # 必须连到 QObject 的绑定方法(排队到 GUI 线程); 连普通 lambda 会在下载线程里直接改界面
+        self._upd_sig.progress.connect(self._self_update_progress)
+        self._upd_sig.prepared.connect(self._self_update_prepared)
+
+        def work():
+            try:
+                res = self._upd.prepare(latest, overwrite_funcs,
+                                        progress=lambda d, t: self._upd_sig.progress.emit(d, t))
+            except Exception as e:  # noqa: BLE001
+                res = str(e)
+            self._upd_sig.prepared.emit(res)
+        threading.Thread(target=work, daemon=True).start()
+        pd.show()
+
+    def _self_update_progress(self, done, total):
+        pd = self._upd_pd
+        if total:
+            pd.setValue(min(99, int(done * 100 / total)))
+        if total and done >= total:
+            pd.setLabelText("正在校验和解包 ...")
+        else:
+            pd.setLabelText("正在下载 %s ... %.1f MB" % (self._upd_tag, done / 1048576))
+
+    def _self_update_prepared(self, res):
+        try:
+            self._upd_sig.progress.disconnect()
+            self._upd_sig.prepared.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        self._upd_pd.close()
+        if isinstance(res, str):
+            QMessageBox.warning(self, "一键更新失败", "%s\n\n安装目录没有任何改动。" % res)
+            return
+        p = res["plan"]
+        upd = self._upd
+
+        def lst(title, items, n=12):
+            if not items:
+                return ""
+            more = "\n    …… 另 %d 个" % (len(items) - n) if len(items) > n else ""
+            return "\n%s（%d）：\n    %s%s" % (title, len(items), "\n    ".join(items[:n]), more)
+        msg = ("将从 v%s 更新到 %s。\n替换 %d、新增 %d、删除 %d 个文件。"
+               % (upd.current_version(), res["to"], len(p["replace"]) + len(p["replace_modified"]),
+                  len(p["add"]), len(p["remove"])))
+        msg += lst("你改过、将备份后替换的文件", p["replace_modified"])
+        msg += lst("你改过的自带函数，保持不变", p["keep_functions"])
+        msg += lst("新版已删除、但你改过的文件，保留不动", p["keep_removed"])
+        msg += ("\n\n点「关闭并更新」后工具会退出，更新完成后自动重新打开。"
+                "\n请先保存正在编辑的内容。被替换/删除的文件都会备份到 update_backup/。")
+        if upd.UA.plan_changes(p) == 0:
+            msg = "本地文件已经和 %s 一致，没有需要替换的文件。" % res["to"]
+        box = QMessageBox(self)
+        box.setWindowTitle("确认一键更新")
+        box.setIcon(QMessageBox.Question)
+        box.setText(msg)
+        b_go = box.addButton("关闭并更新", QMessageBox.AcceptRole)
+        box.addButton("取消", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not b_go:
+            upd.cancel(res)
+            return
+        try:
+            upd.launch_applier(res, self._upd_overwrite)
+        except Exception as e:  # noqa: BLE001
+            upd.cancel(res)
+            QMessageBox.warning(self, "一键更新失败", "启动更新程序失败：%s" % e)
+            return
+        self.close()
+
+    def _show_update_result(self):
+        r = self._upd.pop_result()
+        if not r:
+            return
+        if not r.get("ok"):
+            QMessageBox.warning(self, "上次更新失败",
+                                "更新没有完成，安装目录已恢复原样。\n\n%s" % r.get("error"))
+            return
+        p = r.get("plan") or {}
+        msg = "已更新到 v%s。" % r.get("to")
+        if p.get("replace_modified") or p.get("remove"):
+            msg += "\n\n被替换/删除的文件已备份到：\n%s" % r.get("backup")
+        if p.get("keep_functions"):
+            msg += "\n\n你改过的 %d 个自带函数保持不变：\n  %s" % (
+                len(p["keep_functions"]), "\n  ".join(p["keep_functions"][:10]))
+        pip = r.get("pip")
+        if pip and not pip.get("ok"):
+            msg += ("\n\n⚠ 依赖安装失败，请手动运行：\npip install -r requirements.txt\n\n%s"
+                    % pip.get("tail", "")[-600:])
+        QMessageBox.information(self, "更新完成", msg)
 
     def closeEvent(self, e):
         # 后台探活线程不给它拖住退出（ping 最长 1.2s）

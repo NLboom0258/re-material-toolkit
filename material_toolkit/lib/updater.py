@@ -137,3 +137,119 @@ def due(state, now=None):
 
 def is_skipped(state, latest):
     return bool(latest) and state.get("skip") == latest["tag"]
+
+
+# ---------------------------------------------------------------- 一键更新
+# 规则与应用逻辑见 update_apply.py(只用标准库, 应用阶段在工具退出后单独运行)。
+from . import update_apply as UA  # noqa: E402
+
+RESULT = os.path.join(os.path.dirname(_STATE), "update_result.json")
+
+
+def install_root():
+    return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+
+def can_self_update(root=None):
+    """(能否一键更新, 不能的原因)。只有带清单的发布包安装才行; 源码运行一律只提示。"""
+    root = root or install_root()
+    if os.path.isdir(os.path.join(root, ".git")):
+        return False, "当前是从 git 源码运行, 请用 git pull 更新"
+    if not os.path.isfile(os.path.join(root, UA.MANIFEST)):
+        return False, "当前安装目录没有发布包清单(不是从发布包安装的), 请手动下载更新"
+    return True, ""
+
+
+def download(url, dest, progress=None, timeout=30):
+    """流式下载到 dest; progress(已下载, 总字节) 可选。"""
+    req = urllib.request.Request(url, headers={"User-Agent": "re-material-toolkit/%s" % __version__})
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, total)
+    except Exception as e:  # noqa: BLE001
+        raise UpdateError("下载失败（%s）" % e) from e
+
+
+def prepare(latest, overwrite_functions=False, progress=None, root=None):
+    """下载 + 校验 + 解包 + 预演计划(不改安装目录)。返回 {payload, plan, ...}。"""
+    root = root or install_root()
+    ok, why = can_self_update(root)
+    if not ok:
+        raise UpdateError(why)
+    a = latest.get("asset") or {}
+    if not a.get("url"):
+        raise UpdateError("这个 Release 没有发布包(zip)")
+    work = os.path.join(root, UA.WORK_DIR)
+    if os.path.isdir(work):
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
+    zp = os.path.join(work, a.get("name") or "release.zip")
+    try:
+        download(a["url"], zp, progress)
+        UA.check_digest(zp, a.get("digest"))
+        payload = os.path.join(work, "payload")
+        new = UA.extract_package(zp, payload, ".".join(map(str, latest["version"])))
+        cur = UA.load_manifest(root)
+        plan = UA.make_plan(root, cur[1] if cur else {}, new, overwrite_functions)
+    except (UA.UpdateFailed, UpdateError, OSError) as e:
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)       # 失败不留任何东西
+        raise UpdateError(str(e)) from e
+    finally:
+        try:
+            os.remove(zp)
+        except OSError:
+            pass
+    return {"root": root, "work": work, "payload": payload, "plan": plan,
+            "from": cur[0] if cur else None, "to": latest["tag"]}
+
+
+def launch_applier(prep, overwrite_functions=False, relaunch=True):
+    """把应用脚本复制到暂存目录并启动(它会等当前进程退出再动手)。调用方随后应退出工具。"""
+    import shutil
+    import subprocess
+    import sys
+    script = os.path.join(prep["work"], "applier.py")
+    shutil.copyfile(os.path.abspath(UA.__file__), script)
+    try:
+        os.remove(RESULT)
+    except OSError:
+        pass
+    cmd = [sys.executable, script, "--root", prep["root"], "--payload", prep["payload"],
+           "--pid", str(os.getpid()), "--result", RESULT]
+    if overwrite_functions:
+        cmd.append("--overwrite-functions")
+    if relaunch:
+        cmd.append("--relaunch")
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    # cwd 不能放在暂存目录里: Windows 不允许删除某进程的当前目录, 应用完会清理暂存目录
+    subprocess.Popen(cmd, cwd=prep["root"], creationflags=flags, close_fds=True)
+
+
+def cancel(prep):
+    import shutil
+    shutil.rmtree(prep["work"], ignore_errors=True)
+
+
+def pop_result():
+    """上次一键更新的结果(读后删除); 没有返回 None。"""
+    try:
+        with open(RESULT, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    try:
+        os.remove(RESULT)
+    except OSError:
+        pass
+    return d

@@ -9,3 +9,8 @@ dist/
 
 # 运行时二进制(打包脚本注入/外部提供, 不入库; d3dcompiler_47.dll 仍跟踪)
 material_toolkit/bin/*.exe
+
+# 一键更新在安装目录下的暂存/备份(只会出现在发布包安装里)
+.update/
+update_backup/
+release_manifest.json
