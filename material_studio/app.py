@@ -3557,28 +3557,44 @@ class MaterialSystemPanel(QWidget):
                 continue
             sp = self._rb_spins.get(name)
             if sp is not None:
-                if sp.hasFocus():
+                try:
+                    if sp.hasFocus():
+                        continue
+                except RuntimeError:
+                    # 底层 Qt 控件已销毁(见 _rb_fill_mats 的清理说明), 这条缓存
+                    # 已经过期: 丢弃它, 不再尝试用, 避免反复踩同一个悬空引用。
+                    self._rb_spins.pop(name, None)
                     continue
                 try:
                     val = float(vv.get("value"))
                 except (TypeError, ValueError):
                     continue
-                if abs(sp.value() - val) > 1e-6:
-                    sp.blockSignals(True)
-                    sp.setValue(val)
-                    sp.blockSignals(False)
+                try:
+                    if abs(sp.value() - val) > 1e-6:
+                        sp.blockSignals(True)
+                        sp.setValue(val)
+                        sp.blockSignals(False)
+                except RuntimeError:
+                    self._rb_spins.pop(name, None)
                 continue
             sps = self._rb_vec_spins.get(name)
             if not sps:
                 continue
-            if any(s.hasFocus() for s in sps):
+            try:
+                if any(s.hasFocus() for s in sps):
+                    continue
+            except RuntimeError:
+                self._rb_vec_spins.pop(name, None)
                 continue
             vals = _rb_parse_vec(vv.get("value"), len(sps))
-            for s, v in zip(sps, vals):
-                if abs(s.value() - v) > 1e-6:
-                    s.blockSignals(True)
-                    s.setValue(v)
-                    s.blockSignals(False)
+            try:
+                for s, v in zip(sps, vals):
+                    if abs(s.value() - v) > 1e-6:
+                        s.blockSignals(True)
+                        s.setValue(v)
+                        s.blockSignals(False)
+            except RuntimeError:
+                self._rb_vec_spins.pop(name, None)
 
     def _rb_read_port_file(self):
         """游戏侧改端口后会写这个文件；连接时以它为准。"""
@@ -3802,6 +3818,13 @@ class MaterialSystemPanel(QWidget):
             self._rb_pick_mat(idx)
         else:
             self.tbl_rb.setRowCount(0)
+            # 与 _rb_pick_mat 对称: 清表的同时必须清掉这两个缓存字典, 否则
+            # 它们还留着指向已销毁 QDoubleSpinBox 的引用; 后台同步(_rb_sync_tick)
+            # 的旧请求返回时按名字查到这些悬空引用, 一碰 .hasFocus() 就是
+            # "libshiboken: ... already deleted"(只在控制台报, 不影响使用,
+            # 但属于遗漏的清理逻辑)。
+            self._rb_spins = {}
+            self._rb_vec_spins = {}
         self._rb_sync_enabled()
 
     def _rb_clear_params(self):
