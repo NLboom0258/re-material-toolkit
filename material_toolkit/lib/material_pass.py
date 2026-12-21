@@ -64,23 +64,25 @@ def default_asset_file(template="deferred_std"):
 
 
 def material_line_offset(template="deferred_env"):
-    """组装文里“材质源第一行”之前的行数(用于把编译报错行号映射回用户源码行)。"""
+    """[遗留/粗略] 只读模板原始文件算“材质源第一行”之前的行数。
+
+    `//__IFACE_BEGIN__..END__` 和 `//__MINPUT_DEF__` 在原始文件里只是一两行占位符,
+    实际组装时会按材质声明的引擎资源/预设数量展开成更多真实行 —— 本函数不知道这些,
+    算出来的行数在真实材质上几乎总是偏小。只在没有 iface/minput 信息、只能估算时用;
+    需要把编译报错行号准确映射回材质源/附加内容页时改用 `material_line_offset_real()`。
+    """
     tpl = _read(template + ".hlsl")
     return tpl[:tpl.index(MARKER)].count("\n")
 
 
-def build_source(material_src=None, template="deferred_env", iface=None,
-                 style="cbuffer", keepalive=None, minput=None, subs=None, presets=None):
-    """组装完整 HLSL。material_src 为 None 时用该模板的默认材质函数。
+def _assemble_pre_marker(template="deferred_env", iface=None, style="cbuffer",
+                         minput=None, subs=None, presets=None):
+    """组装到 MARKER 为止(含 MARKER 本身)、但还没替换材质源的模板文本。
 
-    iface 给定(来自 material_iface)时, 用它**替换**模板里 //__IFACE_BEGIN__~END__ 之间的
-    接口声明(否则用模板自带的写死声明, 便于单独编译/测试)。
-    keepalive: **已退役**(仅为兼容保留, 恒被忽略): 寄存器交由编译器自动紧凑, 无需保活。
-    minput: {"def":..., "build":...} 预设(语义)输入动态生成的结构体定义/构造;
-               None 时用**空**(struct 带占位成员) —— 保证模板标记总被替换。
-    presets: 该 pass 的预设名列表(仅深度 pass 用于判定是否声明材质族插值; Phase 3)。
-    style: "cbuffer" / "instance"。
-    subs: 额外标记替换 {标记: 文本}(模板里自定义的 `//__XXX__` 占位)。
+    `build_source()` 与 `material_line_offset_real()` 共用这一步组装逻辑 —— 保证
+    “材质源第一行之前有多少行”永远和真正拿去编译的文本同步, 不会因为 IFACE/MINPUT_DEF
+    展开的真实行数而跑偏(这两处在原始模板文件里都只是一两行占位符, 展开后的真实行数
+    随该材质声明的引擎资源/预设数量变化)。参数含义与 `build_source()` 一致。
     """
     tpl = _read(template + ".hlsl")
     if subs:
@@ -124,6 +126,26 @@ def build_source(material_src=None, template="deferred_env", iface=None,
         tpl = tpl.replace(MINPUT_BUILD, minput["build"])
     if KEEPALIVE in tpl:
         tpl = tpl.replace(KEEPALIVE, "")     # 保活已退役(见文件头说明)
+    return tpl
+
+
+def material_line_offset_real(template="deferred_env", iface=None, style="cbuffer",
+                              minput=None, subs=None, presets=None):
+    """组装文里“材质源第一行”之前的真实行数(与 `build_source()` 同一套组装逻辑,
+    按实际 iface/minput 动态展开后计算) —— 用于把编译报错行号准确映射回材质源/
+    附加内容页。参数含义与 `build_source()` 一致。"""
+    tpl = _assemble_pre_marker(template, iface, style, minput, subs, presets)
+    return tpl[:tpl.index(MARKER)].count("\n")
+
+
+def build_source(material_src=None, template="deferred_env", iface=None,
+                 style="cbuffer", keepalive=None, minput=None, subs=None, presets=None):
+    """组装完整 HLSL。material_src 为 None 时用该模板的默认材质函数。
+
+    iface/style/minput/presets/subs 含义见 `_assemble_pre_marker()`。
+    keepalive: **已退役**(仅为兼容保留, 恒被忽略): 寄存器交由编译器自动紧凑, 无需保活。
+    """
+    tpl = _assemble_pre_marker(template, iface, style, minput, subs, presets)
     src = material_src if material_src is not None else default_material(template)
     return tpl.replace(MARKER, src)
 

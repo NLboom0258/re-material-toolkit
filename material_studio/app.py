@@ -6475,7 +6475,8 @@ class MaterialSystemPanel(QWidget):
         # ---- 报错(优先主 pass) ----
         if m_err:
             _sd, _ed = self._split_diags(
-                m_err, mpass.material_line_offset(tmpl),
+                m_err, mpass.material_line_offset_real(tmpl, iface=iface,
+                                                        minput=minput),
                 _fmain.count("\n"), _ex_main.count("\n"), m_map)
             self._src_hl.set_diagnostics(_sd)
             self._ex_hl["main"].set_diagnostics(_ed)
@@ -6495,7 +6496,9 @@ class MaterialSystemPanel(QWidget):
             return
         if d_err:
             _sd, _ed = self._split_diags(
-                d_err, mpass.material_line_offset("deferred_depth"),
+                d_err, mpass.material_line_offset_real(
+                    "deferred_depth", iface=iface_d, minput=minput_d,
+                    presets=mimp.presets(self.asset.inputs, "depth")),
                 _fdepth.count("\n"), _ex_depth.count("\n"), d_map)
             self._src_hl.set_diagnostics(_sd)
             self._ex_hl["depth"].set_diagnostics(_ed)
