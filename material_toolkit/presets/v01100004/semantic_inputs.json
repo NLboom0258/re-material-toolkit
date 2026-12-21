@@ -335,6 +335,22 @@
       ]
     },
     {
+      "name": "camRight",
+      "group": "相机",
+      "desc": "相机右方向(依赖 SceneInfo.transposeViewInvMat)",
+      "depends": [
+        "SceneInfo"
+      ],
+      "values": [],
+      "field": {
+        "name": "camRight",
+        "type": "float3"
+      },
+      "impl": [
+        "mi.camRight = normalize(float3(transposeViewInvMat[0].x, transposeViewInvMat[1].x, transposeViewInvMat[2].x));"
+      ]
+    },
+    {
       "name": "svpos",
       "group": "系统",
       "desc": "屏幕像素坐标(SV_Position; PS 由光栅化给, VS 由 clip 算)",
